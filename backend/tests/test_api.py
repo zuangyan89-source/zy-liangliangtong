@@ -8,7 +8,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.main import app
-from app.models import VehicleModule
+from app.models import Material, MaterialVersion, User, VehicleModule
 
 test_engine = create_engine(
     "sqlite://",
@@ -87,3 +87,53 @@ def test_registration_rejects_short_password() -> None:
 def test_profile_requires_login() -> None:
     response = client.get("/api/v1/auth/me")
     assert response.status_code == 401
+
+
+def test_material_catalog_only_returns_published_records() -> None:
+    with TestingSessionLocal() as session:
+        owner = User(
+            email=f"material-owner-{uuid4().hex[:8]}@example.com",
+            password_hash="not-used-in-this-test",
+            display_name="资料管理员",
+            role="admin",
+        )
+        session.add(owner)
+        session.flush()
+
+        published = Material(
+            module_code="LCR200J3",
+            title="厨房设备专项检修作业指导书",
+            category="作业指导书",
+            status="published",
+            created_by=owner.id,
+        )
+        draft = Material(
+            module_code="25G",
+            title="尚未审核的资料",
+            category="作业指导书",
+            status="draft",
+            created_by=owner.id,
+        )
+        session.add_all([published, draft])
+        session.flush()
+        session.add(
+            MaterialVersion(
+                material_id=published.id,
+                version_number=1,
+                original_filename="guide.pdf",
+                mime_type="application/pdf",
+                byte_size=1024,
+                sha256="a" * 64,
+                storage_key=f"materials/{published.id}/v1.pdf",
+                uploaded_by=owner.id,
+            )
+        )
+        session.commit()
+
+    response = client.get("/api/v1/materials?module_code=LCR200J3")
+    assert response.status_code == 200
+    records = response.json()
+    assert len(records) == 1
+    assert records[0]["title"] == "厨房设备专项检修作业指导书"
+    assert records[0]["latest_version"] == 1
+    assert "storage_key" not in records[0]
