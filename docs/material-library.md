@@ -29,3 +29,9 @@ The database stores metadata and a private `storage_key`; it does not store PDF 
 ## Deletion and audit
 
 The intended administrator deletion flow is permanent deletion, not an in-app recycle bin. Before confirmation, the interface must display vehicle module, material title and category and require a second confirmation. The user maintains their own local backup. The server must enforce admin authorization and record an audit event. Implement deletion only after the audit-log and object-storage cleanup path is ready; do not silently delete a file from only one side.
+
+## Current admin API scope
+
+The administrator can create a metadata-only draft with `POST /api/v1/admin/materials`. The request contains `board_code`, optional `module_code`, `title` and `category`; the endpoint verifies that the selected board and vehicle module are active and always creates the record with `status=draft`. The endpoint requires an administrator bearer token.
+
+This endpoint does not accept file bytes, create a material version, extract PDF text, or publish a record. Those steps remain unavailable until private object storage, upload validation, PDF processing, source-page indexing and review/publish operations are implemented and tested. Do not treat draft creation as completed document upload.
