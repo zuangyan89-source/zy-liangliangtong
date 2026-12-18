@@ -16,7 +16,7 @@ from app.security import create_access_token, decode_access_token, hash_password
 
 app = FastAPI(
     title="ZY 车辆亮亮通 API",
-    version="0.5.0",
+    version="0.5.1",
     description="动客车专业知识学习平台 API",
 )
 cors_origins = [
@@ -138,6 +138,40 @@ def get_current_user(
     if not user or not user.is_active:
         raise HTTPException(status_code=401, detail="账号不可用")
     return user
+
+
+def get_current_admin(current_user: Annotated[User, Depends(get_current_user)]) -> User:
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="仅管理员可以访问")
+    return current_user
+
+
+@app.get("/api/v1/admin/materials", tags=["admin"])
+def list_all_materials(
+    _: Annotated[User, Depends(get_current_admin)],
+    db: Session = Depends(get_db),
+    module_code: Annotated[str | None, Query(max_length=40)] = None,
+    material_status: Annotated[str | None, Query(alias="status", max_length=20)] = None,
+) -> list[dict]:
+    statement = select(Material).options(selectinload(Material.versions))
+    if module_code:
+        statement = statement.where(Material.module_code == module_code)
+    if material_status:
+        statement = statement.where(Material.status == material_status)
+    materials = db.scalars(statement.order_by(Material.updated_at.desc()).limit(200)).all()
+    return [
+        {
+            "id": item.id,
+            "module_code": item.module_code,
+            "title": item.title,
+            "category": item.category,
+            "status": item.status,
+            "versions": len(item.versions),
+            "latest_version": item.versions[-1].version_number if item.versions else None,
+            "updated_at": item.updated_at.isoformat() if item.updated_at else None,
+        }
+        for item in materials
+    ]
 
 
 @app.get("/api/v1/auth/me", response_model=UserResponse, tags=["auth"])
