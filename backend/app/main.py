@@ -1,7 +1,9 @@
+import os
 from typing import Annotated
 
 import jwt
 from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -14,8 +16,23 @@ from app.security import create_access_token, decode_access_token, hash_password
 
 app = FastAPI(
     title="ZY 车辆亮亮通 API",
-    version="0.4.0",
+    version="0.4.1",
     description="动客车专业知识学习平台 API",
+)
+cors_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173",
+    ).split(",")
+    if origin.strip()
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 bearer_scheme = HTTPBearer(auto_error=False)
 
