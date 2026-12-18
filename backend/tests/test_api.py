@@ -258,3 +258,82 @@ def test_fuzzy_material_search_can_match_indexed_pdf_text() -> None:
     assert response.status_code == 200
     assert len(response.json()) == 1
     assert response.json()[0]["title"] == "专项检修指导书"
+
+
+def test_admin_can_create_only_unpublished_material_drafts(monkeypatch) -> None:
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-only-secret-key-with-sufficient-length")
+    with TestingSessionLocal() as session:
+        admin = User(
+            email=f"draft-admin-{uuid4().hex[:8]}@example.com",
+            password_hash="not-used",
+            display_name="资料管理员",
+            role="admin",
+        )
+        learner = User(
+            email=f"draft-learner-{uuid4().hex[:8]}@example.com",
+            password_hash="not-used",
+            display_name="普通学员",
+            role="learner",
+        )
+        session.add_all([admin, learner])
+        session.commit()
+        admin_id, learner_id = admin.id, learner.id
+
+    payload = {
+        "board_code": "ground_staff",
+        "module_code": "LCR200J3",
+        "title": "新建检修作业指导书",
+        "category": "作业指导书",
+    }
+    assert client.post("/api/v1/admin/materials", json=payload).status_code == 401
+
+    learner_response = client.post(
+        "/api/v1/admin/materials",
+        json=payload,
+        headers={"Authorization": f"Bearer {create_access_token(learner_id)}"},
+    )
+    assert learner_response.status_code == 403
+
+    admin_response = client.post(
+        "/api/v1/admin/materials",
+        json=payload,
+        headers={"Authorization": f"Bearer {create_access_token(admin_id)}"},
+    )
+    assert admin_response.status_code == 201
+    created = admin_response.json()
+    assert created["status"] == "draft"
+    assert created["title"] == payload["title"]
+    assert created["id"]
+
+    # A draft must never appear in the learner-facing catalog or fuzzy search.
+    assert all(item["id"] != created["id"] for item in client.get("/api/v1/materials").json())
+    assert all(item["id"] != created["id"] for item in client.get("/api/v1/search?q=新建检修").json())
+
+
+def test_admin_draft_creation_rejects_unknown_board_or_module() -> None:
+    with TestingSessionLocal() as session:
+        admin = User(
+            email=f"invalid-draft-{uuid4().hex[:8]}@example.com",
+            password_hash="not-used",
+            display_name="管理员",
+            role="admin",
+        )
+        session.add(admin)
+        session.commit()
+        admin_id = admin.id
+
+    headers = {"Authorization": f"Bearer {create_access_token(admin_id)}"}
+    base_payload = {"title": "测试资料", "category": "作业指导书"}
+    bad_board = client.post(
+        "/api/v1/admin/materials",
+        json={**base_payload, "board_code": "unknown"},
+        headers=headers,
+    )
+    assert bad_board.status_code == 422
+
+    bad_module = client.post(
+        "/api/v1/admin/materials",
+        json={**base_payload, "board_code": "ground_staff", "module_code": "unknown"},
+        headers=headers,
+    )
+    assert bad_module.status_code == 422
