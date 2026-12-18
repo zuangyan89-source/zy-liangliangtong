@@ -46,6 +46,14 @@ button, input { font: inherit; }
 .module-copy strong { font-size: 14px; }
 .module-copy small { color: #77879a; font-size: 11px; }
 .chevron { margin-left: auto; color: #3575a3; font-size: 20px; }
+.materials-panel { padding: 19px; border: 1px solid #e0e7ef; border-radius: 18px; background: white; }
+.material-list { display: grid; gap: 10px; }
+.material-card { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; background: #f6f8fb; }
+.pdf-mark { flex: 0 0 39px; height: 42px; display: grid; place-items: center; border-radius: 9px; color: #a64d4d; background: #f8eaea; font-size: 10px; font-weight: 800; }
+.material-copy { display: grid; gap: 5px; min-width: 0; }
+.material-copy strong { font-size: 13px; line-height: 1.5; }
+.material-copy small, .material-empty { color: #7b8b9d; font-size: 11px; }
+.material-empty { margin: 0; padding: 12px 0; line-height: 1.7; }
 .preview-panel { padding: 20px; border: 1px solid #e2e9f0; border-radius: 18px; background: white; }
 .preview-panel > p:not(.eyebrow) { color: #718096; font-size: 12px; line-height: 1.8; }
 .feature-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 17px; }
