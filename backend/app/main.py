@@ -2,21 +2,21 @@ import os
 from typing import Annotated
 
 import jwt
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
-from app.models import User, VehicleModule
+from app.models import Material, User, VehicleModule
 from app.schemas import LoginRequest, RegisterRequest, TokenResponse, UserResponse
 from app.security import create_access_token, decode_access_token, hash_password, verify_password
 
 app = FastAPI(
     title="ZY 车辆亮亮通 API",
-    version="0.4.1",
+    version="0.5.0",
     description="动客车专业知识学习平台 API",
 )
 cors_origins = [
@@ -52,6 +52,35 @@ def list_vehicle_modules(db: Session = Depends(get_db)) -> list[dict[str, str]]:
     return [
         {"code": item.code, "name": item.name, "description": item.description or ""}
         for item in modules
+    ]
+
+
+@app.get("/api/v1/materials", tags=["materials"])
+def list_published_materials(
+    db: Session = Depends(get_db),
+    module_code: Annotated[str | None, Query(max_length=40)] = None,
+    category: Annotated[str | None, Query(max_length=60)] = None,
+) -> list[dict]:
+    statement = (
+        select(Material)
+        .options(selectinload(Material.versions))
+        .where(Material.status == "published")
+    )
+    if module_code:
+        statement = statement.where(Material.module_code == module_code)
+    if category:
+        statement = statement.where(Material.category == category)
+    materials = db.scalars(statement.order_by(Material.updated_at.desc()).limit(100)).all()
+    return [
+        {
+            "id": item.id,
+            "module_code": item.module_code,
+            "title": item.title,
+            "category": item.category,
+            "latest_version": item.versions[-1].version_number if item.versions else None,
+            "updated_at": item.updated_at.isoformat() if item.updated_at else None,
+        }
+        for item in materials
     ]
 
 
