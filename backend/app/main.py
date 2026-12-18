@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
 from app.models import Board, FaultLevelEntry, Material, MaterialVersion, User, VehicleModule
-from app.schemas import LoginRequest, RegisterRequest, TokenResponse, UserResponse
+from app.schemas import LoginRequest, MaterialDraftCreate, RegisterRequest, TokenResponse, UserResponse
 from app.security import create_access_token, decode_access_token, hash_password, verify_password
 
 app = FastAPI(
@@ -272,6 +272,47 @@ def list_all_materials(
         }
         for item in materials
     ]
+
+
+@app.post("/api/v1/admin/materials", status_code=status.HTTP_201_CREATED, tags=["admin"])
+def create_material_draft(
+    payload: MaterialDraftCreate,
+    current_admin: Annotated[User, Depends(get_current_admin)],
+    db: Session = Depends(get_db),
+) -> dict:
+    """Create draft metadata; file upload and publication are separate reviewed steps."""
+    board = db.get(Board, payload.board_code)
+    if not board or board.status != "active":
+        raise HTTPException(status_code=422, detail="板块不存在或已停用")
+    if payload.module_code:
+        module = db.scalar(
+            select(VehicleModule).where(
+                VehicleModule.code == payload.module_code,
+                VehicleModule.status == "active",
+            )
+        )
+        if not module:
+            raise HTTPException(status_code=422, detail="车型模块不存在或已停用")
+
+    material = Material(
+        board_code=payload.board_code,
+        module_code=payload.module_code,
+        title=payload.title,
+        category=payload.category,
+        status="draft",
+        created_by=current_admin.id,
+    )
+    db.add(material)
+    db.commit()
+    db.refresh(material)
+    return {
+        "id": material.id,
+        "board_code": material.board_code,
+        "module_code": material.module_code,
+        "title": material.title,
+        "category": material.category,
+        "status": material.status,
+    }
 
 
 @app.get("/api/v1/auth/me", response_model=UserResponse, tags=["auth"])
