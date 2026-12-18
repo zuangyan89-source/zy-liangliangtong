@@ -2,7 +2,8 @@
 import { computed, onMounted, ref, watch } from 'vue'
 
 type UserProfile = { id: string; email: string; display_name: string; role: string }
-type MaterialItem = { id: string; board_code: string; module_code: string | null; title: string; category: string; latest_version: number | null; updated_at: string | null }\ntype FaultResult = { id: string; title: string; symptoms: string; keywords: string; vehicle_scope: string | null; system_scope: string | null; fault_level: string; criteria: string; source_page: string | null }
+type MaterialItem = { id: string; board_code: string; module_code: string | null; title: string; category: string; latest_version: number | null; updated_at: string | null }
+type FaultResult = { id: string; title: string; symptoms: string; keywords: string; vehicle_scope: string | null; system_scope: string | null; fault_level: string; criteria: string; source_page: string | null }
 type Board = { code: string; name: string; description: string; icon: string; sections: { label: string; category?: string; moduleCode?: string }[] }
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
@@ -52,7 +53,15 @@ const authBusy = ref(false)
 const currentUser = ref<UserProfile | null>(null)
 const materials = ref<MaterialItem[]>([])
 const materialBusy = ref(false)
-const materialMessage = ref('')\nconst faultQuery = ref('')\nconst faultResults = ref<FaultResult[]>([])\nconst faultMessage = ref('')\nconst faultBusy = ref(false)
+const materialMessage = ref('')
+const faultQuery = ref('')
+const faultResults = ref<FaultResult[]>([])
+const faultMessage = ref('')
+const faultBusy = ref(false)
+const catalogQuery = ref('')
+const catalogResults = ref<(MaterialItem & { board_name: string })[]>([])
+const catalogMessage = ref('')
+const catalogBusy = ref(false)
 
 async function loadProfile(token: string) {
   const response = await fetch(`${apiBase}/api/v1/auth/me`, { headers: { Authorization: `Bearer ${token}` } })
@@ -82,6 +91,29 @@ async function fetchMaterials() {
 function selectBoard(code: string) {
   activeBoardCode.value = code
   activeSection.value = '全部'
+}
+
+async function searchCatalog() {
+  const keyword = catalogQuery.value.trim()
+  if (!keyword) {
+    catalogResults.value = []
+    catalogMessage.value = '请输入限度名称、管理办法名称或相关关键词。'
+    return
+  }
+  catalogBusy.value = true
+  catalogMessage.value = ''
+  try {
+    const query = new URLSearchParams({ q: keyword })
+    const response = await fetch(`${apiBase}/api/v1/search?${query.toString()}`)
+    if (!response.ok) throw new Error('资料搜索暂时不可用')
+    catalogResults.value = await response.json() as (MaterialItem & { board_name: string })[]
+    if (catalogResults.value.length === 0) catalogMessage.value = '没有找到匹配的已发布资料。资料上传并审核发布后，才能在这里检索。'
+  } catch (error) {
+    catalogResults.value = []
+    catalogMessage.value = error instanceof Error ? error.message : '搜索失败，请稍后重试'
+  } finally {
+    catalogBusy.value = false
+  }
 }
 
 async function searchFaults() {
@@ -187,6 +219,25 @@ onMounted(async () => {
         <p v-if="authMessage" class="auth-message" role="status">{{ authMessage }}</p>
         <p class="auth-note">注册账号默认为学员；正式使用需先部署并配置后端服务。</p>
       </template>
+    </section>
+
+    <section class="quick-search-panel" aria-label="限度和管理办法模糊搜索">
+      <div class="quick-search-heading">
+        <div><p class="eyebrow">QUICK DOCUMENT SEARCH</p><h2>限度、管理办法查找</h2></div>
+        <span class="search-symbol">⌕</span>
+      </div>
+      <form class="quick-search-form" @submit.prevent="searchCatalog">
+        <input v-model="catalogQuery" maxlength="120" placeholder="输入限度、管理办法、资料名称或关键词" aria-label="限度和管理办法搜索关键词" />
+        <button type="submit" :disabled="catalogBusy">{{ catalogBusy ? '搜索中…' : '搜索' }}</button>
+      </form>
+      <p class="quick-search-hint">支持关键词模糊匹配，搜索范围为四大板块已审核发布的资料。</p>
+      <p v-if="catalogMessage" class="quick-search-message">{{ catalogMessage }}</p>
+      <div v-else-if="catalogResults.length" class="quick-search-results">
+        <article v-for="item in catalogResults" :key="item.id" class="quick-result">
+          <span class="quick-result-tag">{{ item.board_name }}</span>
+          <div><strong>{{ item.title }}</strong><small>{{ item.category }}<template v-if="item.module_code"> · {{ item.module_code }}</template></small></div>
+        </article>
+      </div>
     </section>
 
     <section class="section">
