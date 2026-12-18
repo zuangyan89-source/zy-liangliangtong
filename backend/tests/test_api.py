@@ -219,3 +219,42 @@ def test_fuzzy_material_search_matches_titles_and_categories_only_when_published
     scoped = client.get("/api/v1/search?q=限度&board_code=ground_staff")
     assert scoped.status_code == 200
     assert all(item["board_code"] == "ground_staff" for item in scoped.json())
+
+
+def test_fuzzy_material_search_can_match_indexed_pdf_text() -> None:
+    with TestingSessionLocal() as session:
+        admin = User(
+            email=f"pdf-search-{uuid4().hex[:8]}@example.com",
+            password_hash="not-used",
+            display_name="资料管理员",
+            role="admin",
+        )
+        session.add(admin)
+        session.flush()
+        material = Material(
+            board_code="ground_staff",
+            module_code="LCR200J3",
+            title="专项检修指导书",
+            category="作业指导书",
+            status="published",
+            created_by=admin.id,
+        )
+        session.add(material)
+        session.flush()
+        session.add(MaterialVersion(
+            material_id=material.id,
+            version_number=1,
+            original_filename="inspection.pdf",
+            mime_type="application/pdf",
+            byte_size=2048,
+            sha256="b" * 64,
+            storage_key=f"materials/{material.id}/v1.pdf",
+            uploaded_by=admin.id,
+            extracted_text="轮对踏面擦伤运用限度应按正式技术文件核对",
+        ))
+        session.commit()
+
+    response = client.get("/api/v1/search?q=轮对踏面擦伤")
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["title"] == "专项检修指导书"
