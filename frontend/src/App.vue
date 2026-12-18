@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 
 type UserProfile = { id: string; email: string; display_name: string; role: string }
+type MaterialItem = { id: string; module_code: string; title: string; category: string; latest_version: number | null; updated_at: string | null }
 
-const apiBase = import.meta.env.VITE_API_BASE_URL ?? ''
+const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
 const activeModule = ref('LCR200J3')
 const modules = [
   { code: 'LCR200J3', name: 'LCR200J3 型动力集中动车组', description: '动力集中动车组专业知识学习模块' },
@@ -16,6 +17,9 @@ const displayName = ref('')
 const authMessage = ref('')
 const authBusy = ref(false)
 const currentUser = ref<UserProfile | null>(null)
+const materials = ref<MaterialItem[]>([])
+const materialBusy = ref(false)
+const materialMessage = ref('')
 
 async function loadProfile(token: string) {
   const response = await fetch(`${apiBase}/api/v1/auth/me`, {
@@ -23,6 +27,23 @@ async function loadProfile(token: string) {
   })
   if (!response.ok) throw new Error('登录状态已失效，请重新登录')
   currentUser.value = await response.json() as UserProfile
+}
+
+async function fetchMaterials() {
+  materialBusy.value = true
+  materialMessage.value = ''
+  try {
+    const query = new URLSearchParams({ module_code: activeModule.value })
+    const response = await fetch(`${apiBase}/api/v1/materials?${query.toString()}`)
+    if (!response.ok) throw new Error('资料列表暂时无法读取')
+    materials.value = await response.json() as MaterialItem[]
+    if (materials.value.length === 0) materialMessage.value = '该车型暂时没有已发布的学习资料。'
+  } catch (error) {
+    materials.value = []
+    materialMessage.value = error instanceof Error ? error.message : '无法连接资料服务'
+  } finally {
+    materialBusy.value = false
+  }
 }
 
 async function submitAuth() {
@@ -67,7 +88,10 @@ function logout() {
   authMessage.value = '已退出登录。'
 }
 
+watch(activeModule, () => { void fetchMaterials() })
+
 onMounted(async () => {
+  void fetchMaterials()
   const token = sessionStorage.getItem('zy_access_token')
   if (!token) return
   try {
@@ -161,10 +185,31 @@ onMounted(async () => {
       </div>
     </section>
 
+    <section class="section materials-panel">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">PUBLISHED MATERIALS</p>
+          <h2>学习资料</h2>
+        </div>
+        <span class="count">{{ materials.length }} 份资料</span>
+      </div>
+      <p v-if="materialBusy" class="material-empty">正在读取资料…</p>
+      <p v-else-if="materialMessage" class="material-empty">{{ materialMessage }}</p>
+      <div v-else class="material-list">
+        <article v-for="item in materials" :key="item.id" class="material-card">
+          <span class="pdf-mark">PDF</span>
+          <div class="material-copy">
+            <strong>{{ item.title }}</strong>
+            <small>{{ item.category }} · 第 {{ item.latest_version ?? 1 }} 版</small>
+          </div>
+        </article>
+      </div>
+    </section>
+
     <section class="section preview-panel">
       <p class="eyebrow">CURRENT MODULE</p>
       <h2>{{ modules.find(item => item.code === activeModule)?.name }}</h2>
-      <p>当前为功能开发预览。资料上传、章节内容、题库和考试功能将在后续阶段接入真实后端。</p>
+      <p>资料上传、章节内容、题库和考试功能仍在开发中。学员端只展示管理员审核发布的正式资料。</p>
       <div class="feature-grid">
         <div class="feature"><span>01</span><strong>资料学习</strong><small>正式资料与章节</small></div>
         <div class="feature"><span>02</span><strong>题库练习</strong><small>按章节巩固知识</small></div>
