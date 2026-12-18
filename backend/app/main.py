@@ -1,15 +1,23 @@
-from fastapi import Depends, FastAPI
+from typing import Annotated
+
+import jwt
+from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import VehicleModule
+from app.models import User, VehicleModule
+from app.schemas import LoginRequest, RegisterRequest, TokenResponse, UserResponse
+from app.security import create_access_token, decode_access_token, hash_password, verify_password
 
 app = FastAPI(
     title="ZY 车辆亮亮通 API",
-    version="0.3.0",
+    version="0.4.0",
     description="动客车专业知识学习平台 API",
 )
+bearer_scheme = HTTPBearer(auto_error=False)
 
 
 @app.get("/health", tags=["system"])
@@ -28,3 +36,64 @@ def list_vehicle_modules(db: Session = Depends(get_db)) -> list[dict[str, str]]:
         {"code": item.code, "name": item.name, "description": item.description or ""}
         for item in modules
     ]
+
+
+@app.post("/api/v1/auth/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED, tags=["auth"])
+def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> User:
+    existing = db.scalar(select(User).where(User.email == payload.email))
+    if existing:
+        raise HTTPException(status_code=409, detail="该邮箱已注册")
+    user = User(
+        email=payload.email,
+        password_hash=hash_password(payload.password),
+        display_name=payload.display_name,
+        role="learner",
+        is_active=True,
+    )
+    db.add(user)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="该邮箱已注册") from None
+    db.refresh(user)
+    return user
+
+
+@app.post("/api/v1/auth/login", response_model=TokenResponse, tags=["auth"])
+def login(payload: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
+    email = payload.email.strip().lower()
+    user = db.scalar(select(User).where(User.email == email))
+    if not user or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="邮箱或密码错误")
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="账号已停用")
+    try:
+        token = create_access_token(user.id)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="服务端尚未配置登录密钥") from exc
+    return TokenResponse(access_token=token)
+
+
+def get_current_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    db: Session = Depends(get_db),
+) -> User:
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="请先登录", headers={"WWW-Authenticate": "Bearer"})
+    try:
+        claims = decode_access_token(credentials.credentials)
+        user_id = claims.get("sub")
+        if not user_id:
+            raise ValueError("Missing subject")
+    except (jwt.InvalidTokenError, ValueError, RuntimeError):
+        raise HTTPException(status_code=401, detail="登录凭证无效或已过期", headers={"WWW-Authenticate": "Bearer"}) from None
+    user = db.get(User, user_id)
+    if not user or not user.is_active:
+        raise HTTPException(status_code=401, detail="账号不可用")
+    return user
+
+
+@app.get("/api/v1/auth/me", response_model=UserResponse, tags=["auth"])
+def get_profile(current_user: Annotated[User, Depends(get_current_user)]) -> User:
+    return current_user
