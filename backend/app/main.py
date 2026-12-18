@@ -99,6 +99,48 @@ def list_published_materials(
     ]
 
 
+@app.get("/api/v1/search", tags=["search"])
+def search_materials(
+    q: Annotated[str, Query(min_length=1, max_length=120)],
+    db: Session = Depends(get_db),
+    board_code: Annotated[str | None, Query(max_length=40)] = None,
+) -> list[dict]:
+    """Fuzzy substring search over published material titles and categories."""
+    terms = [term.strip() for term in q.split() if term.strip()]
+    statement = (
+        select(Material)
+        .options(selectinload(Material.versions))
+        .where(Material.status == "published")
+    )
+    if board_code:
+        statement = statement.where(Material.board_code == board_code)
+    for term in terms:
+        pattern = f"%{term}%"
+        statement = statement.where(or_(
+            Material.title.ilike(pattern),
+            Material.category.ilike(pattern),
+        ))
+    materials = db.scalars(statement.order_by(Material.updated_at.desc()).limit(50)).all()
+    board_names = {
+        "ground_staff": "地勤组",
+        "train_crew": "乘务组",
+        "safety_management": "安全管理",
+        "fault_levels": "故障等级",
+    }
+    return [
+        {
+            "id": item.id,
+            "board_code": item.board_code,
+            "board_name": board_names.get(item.board_code, item.board_code),
+            "module_code": item.module_code,
+            "title": item.title,
+            "category": item.category,
+            "latest_version": item.versions[-1].version_number if item.versions else None,
+        }
+        for item in materials
+    ]
+
+
 @app.get("/api/v1/fault-levels", tags=["fault-levels"])
 def search_fault_levels(
     db: Session = Depends(get_db),
