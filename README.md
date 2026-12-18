@@ -31,6 +31,7 @@ LCR200J3 和 25G 是地勤组内的车型子分类，不是首页一级板块。
 - 生产数据库、对象存储、域名和正式部署。
 
 ## 文档
+- [Floot 接入方案](docs/floot-integration.md)
 
 - [产品需求](docs/product-requirements.md)
 - [技术架构](docs/architecture.md)
