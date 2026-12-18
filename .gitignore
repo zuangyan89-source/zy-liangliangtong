@@ -5,6 +5,11 @@ __pycache__/
 .venv/
 venv/
 
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
 # Node
 node_modules/
 dist/
