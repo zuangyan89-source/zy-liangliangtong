@@ -1,4 +1,5 @@
 from collections.abc import Generator
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -46,3 +47,43 @@ def test_vehicle_modules_are_read_from_database() -> None:
     codes = {item["code"] for item in response.json()}
     assert codes == {"LCR200J3", "25G"}
     assert all(item["description"] for item in response.json())
+
+
+def test_registration_login_and_profile(monkeypatch) -> None:
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-only-secret-key-with-sufficient-length")
+    email = f"learner-{uuid4().hex[:10]}@example.com"
+    registration = client.post(
+        "/api/v1/auth/register",
+        json={"email": email.upper(), "password": "SafePassphrase2026", "display_name": "学习用户"},
+    )
+    assert registration.status_code == 201
+    user = registration.json()
+    assert user["email"] == email
+    assert user["role"] == "learner"
+    assert "password" not in user
+    assert "password_hash" not in user
+
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "SafePassphrase2026"},
+    )
+    assert login.status_code == 200
+    token = login.json()["access_token"]
+
+    profile = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert profile.status_code == 200
+    assert profile.json()["id"] == user["id"]
+    assert profile.json()["role"] == "learner"
+
+
+def test_registration_rejects_short_password() -> None:
+    response = client.post(
+        "/api/v1/auth/register",
+        json={"email": "short@example.com", "password": "123", "display_name": "测试"},
+    )
+    assert response.status_code == 422
+
+
+def test_profile_requires_login() -> None:
+    response = client.get("/api/v1/auth/me")
+    assert response.status_code == 401
