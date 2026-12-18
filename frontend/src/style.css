@@ -7,7 +7,7 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; }
-button { font: inherit; }
+button, input { font: inherit; }
 .page-shell { width: min(100%, 760px); margin: 0 auto; min-height: 100vh; padding: 22px 18px 36px; }
 .topbar { display: flex; align-items: center; gap: 12px; }
 .brand-mark { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 14px; color: white; background: #173b63; font-weight: 800; letter-spacing: 1px; }
@@ -18,6 +18,22 @@ button { font: inherit; }
 .eyebrow.light { color: #b8d4e9; }
 .hero h2 { margin: 13px 0 10px; font-size: clamp(27px, 7vw, 36px); line-height: 1.25; }
 .hero p:last-child { max-width: 440px; margin: 0; color: #d6e5f1; font-size: 13px; line-height: 1.8; }
+.auth-panel { display: grid; gap: 14px; margin-top: 18px; padding: 19px; border: 1px solid #e0e7ef; border-radius: 18px; background: white; }
+.auth-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.auth-heading h2, .auth-panel h2 { margin: 0; font-size: 19px; }
+.auth-switch { display: flex; padding: 3px; border-radius: 10px; background: #f0f4f8; }
+.auth-switch button { padding: 7px 11px; border: 0; border-radius: 8px; color: #64768a; background: transparent; font-size: 12px; }
+.auth-switch button.active { color: #204e75; background: white; box-shadow: 0 1px 4px #183b5b1a; }
+.auth-form { display: grid; gap: 11px; }
+.auth-form label { display: grid; gap: 6px; color: #52677d; font-size: 12px; font-weight: 650; }
+.auth-form input { width: 100%; min-height: 43px; padding: 10px 12px; border: 1px solid #dce4ec; border-radius: 10px; outline: none; color: #172b43; background: #fbfcfe; font-size: 14px; }
+.auth-form input:focus { border-color: #4381ad; box-shadow: 0 0 0 3px #e5f0f8; }
+.auth-submit { min-height: 44px; padding: 10px 16px; border: 0; border-radius: 11px; color: white; background: #204f76; font-weight: 700; cursor: pointer; }
+.auth-submit:disabled { opacity: .6; cursor: wait; }
+.auth-submit.secondary { width: fit-content; color: #244f73; background: #eaf1f7; }
+.auth-subtitle, .auth-note, .auth-message { margin: 0; color: #74869a; font-size: 11px; line-height: 1.7; }
+.auth-message { color: #245f88; }
+.auth-note { border-top: 1px solid #edf1f5; padding-top: 10px; }
 .section { margin-top: 27px; }
 .section-heading { display: flex; justify-content: space-between; align-items: end; margin-bottom: 13px; }
 .section-heading h2, .preview-panel h2 { margin: 0; font-size: 20px; }
