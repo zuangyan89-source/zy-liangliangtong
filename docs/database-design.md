@@ -68,3 +68,8 @@ id、actor_user_id、action、target_type、target_id、metadata_json、created_
 - 管理接口必须在服务端校验管理员权限。
 - 删除操作需展示板块、车型（如适用）、资料名称和类别，二次确认后直接删除并写审计日志；不设站内回收站。
 - 文件本体放私有对象存储；数据库只保存元数据和 storage_key。
+
+
+## 5. PDF 正文搜索索引
+
+`material_versions.extracted_text` 用于保存从对应资料版本提取并审核的文本内容。搜索时只匹配已发布资料，并同时匹配资料标题、类别和已提取正文。后续 PDF 导入流程应保存提取状态、页码分段及解析质量；不得把 OCR 低置信度内容直接当作正式限度依据。
