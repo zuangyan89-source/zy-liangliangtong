@@ -5,12 +5,12 @@ import jwt
 from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
-from app.models import Board, Material, User, VehicleModule
+from app.models import Board, FaultLevelEntry, Material, User, VehicleModule
 from app.schemas import LoginRequest, RegisterRequest, TokenResponse, UserResponse
 from app.security import create_access_token, decode_access_token, hash_password, verify_password
 
@@ -96,6 +96,43 @@ def list_published_materials(
             "updated_at": item.updated_at.isoformat() if item.updated_at else None,
         }
         for item in materials
+    ]
+
+
+@app.get("/api/v1/fault-levels", tags=["fault-levels"])
+def search_fault_levels(
+    db: Session = Depends(get_db),
+    q: Annotated[str | None, Query(max_length=120)] = None,
+    vehicle_scope: Annotated[str | None, Query(max_length=160)] = None,
+) -> list[dict]:
+    statement = select(FaultLevelEntry).where(
+        FaultLevelEntry.board_code == "fault_levels",
+        FaultLevelEntry.status == "published",
+    )
+    if q and q.strip():
+        keyword = f"%{q.strip()}%"
+        statement = statement.where(or_(
+            FaultLevelEntry.title.ilike(keyword),
+            FaultLevelEntry.symptoms.ilike(keyword),
+            FaultLevelEntry.keywords.ilike(keyword),
+            FaultLevelEntry.criteria.ilike(keyword),
+        ))
+    if vehicle_scope:
+        statement = statement.where(FaultLevelEntry.vehicle_scope.ilike(f"%{vehicle_scope.strip()}%"))
+    entries = db.scalars(statement.order_by(FaultLevelEntry.title).limit(100)).all()
+    return [
+        {
+            "id": item.id,
+            "title": item.title,
+            "symptoms": item.symptoms,
+            "keywords": item.keywords,
+            "vehicle_scope": item.vehicle_scope,
+            "system_scope": item.system_scope,
+            "fault_level": item.fault_level,
+            "criteria": item.criteria,
+            "source_page": item.source_page,
+        }
+        for item in entries
     ]
 
 
