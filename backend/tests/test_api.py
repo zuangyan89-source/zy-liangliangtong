@@ -9,6 +9,7 @@ from sqlalchemy.pool import StaticPool
 from app.database import Base, get_db
 from app.main import app
 from app.models import Material, MaterialVersion, User, VehicleModule
+from app.security import create_access_token
 
 test_engine = create_engine(
     "sqlite://",
@@ -89,7 +90,8 @@ def test_profile_requires_login() -> None:
     assert response.status_code == 401
 
 
-def test_material_catalog_only_returns_published_records() -> None:
+def test_material_catalog_only_returns_published_records(monkeypatch) -> None:
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-only-secret-key-with-sufficient-length")
     with TestingSessionLocal() as session:
         owner = User(
             email=f"material-owner-{uuid4().hex[:8]}@example.com",
@@ -97,7 +99,13 @@ def test_material_catalog_only_returns_published_records() -> None:
             display_name="资料管理员",
             role="admin",
         )
-        session.add(owner)
+        learner = User(
+            email=f"material-learner-{uuid4().hex[:8]}@example.com",
+            password_hash="not-used-in-this-test",
+            display_name="普通学员",
+            role="learner",
+        )
+        session.add_all([owner, learner])
         session.flush()
 
         published = Material(
@@ -129,6 +137,8 @@ def test_material_catalog_only_returns_published_records() -> None:
             )
         )
         session.commit()
+        admin_id = owner.id
+        learner_id = learner.id
 
     response = client.get("/api/v1/materials?module_code=LCR200J3")
     assert response.status_code == 200
@@ -137,3 +147,19 @@ def test_material_catalog_only_returns_published_records() -> None:
     assert records[0]["title"] == "厨房设备专项检修作业指导书"
     assert records[0]["latest_version"] == 1
     assert "storage_key" not in records[0]
+
+    admin_token = create_access_token(admin_id)
+    admin_response = client.get(
+        "/api/v1/admin/materials",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert admin_response.status_code == 200
+    assert len(admin_response.json()) == 2
+    assert {item["status"] for item in admin_response.json()} == {"published", "draft"}
+
+    learner_token = create_access_token(learner_id)
+    learner_response = client.get(
+        "/api/v1/admin/materials",
+        headers={"Authorization": f"Bearer {learner_token}"},
+    )
+    assert learner_response.status_code == 403
