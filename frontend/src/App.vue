@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 
 type UserProfile = { id: string; email: string; display_name: string; role: string }
-type MaterialItem = { id: string; board_code: string; module_code: string | null; title: string; category: string; latest_version: number | null; updated_at: string | null }
+type MaterialItem = { id: string; board_code: string; module_code: string | null; title: string; category: string; latest_version: number | null; updated_at: string | null }\ntype FaultResult = { id: string; title: string; symptoms: string; keywords: string; vehicle_scope: string | null; system_scope: string | null; fault_level: string; criteria: string; source_page: string | null }
 type Board = { code: string; name: string; description: string; icon: string; sections: { label: string; category?: string; moduleCode?: string }[] }
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
@@ -52,7 +52,7 @@ const authBusy = ref(false)
 const currentUser = ref<UserProfile | null>(null)
 const materials = ref<MaterialItem[]>([])
 const materialBusy = ref(false)
-const materialMessage = ref('')
+const materialMessage = ref('')\nconst faultQuery = ref('')\nconst faultResults = ref<FaultResult[]>([])\nconst faultMessage = ref('')\nconst faultBusy = ref(false)
 
 async function loadProfile(token: string) {
   const response = await fetch(`${apiBase}/api/v1/auth/me`, { headers: { Authorization: `Bearer ${token}` } })
@@ -82,6 +82,24 @@ async function fetchMaterials() {
 function selectBoard(code: string) {
   activeBoardCode.value = code
   activeSection.value = '全部'
+}
+
+async function searchFaults() {
+  faultBusy.value = true
+  faultMessage.value = ''
+  try {
+    const query = new URLSearchParams()
+    if (faultQuery.value.trim()) query.set('q', faultQuery.value.trim())
+    const response = await fetch(`${apiBase}/api/v1/fault-levels?${query.toString()}`)
+    if (!response.ok) throw new Error('故障等级查询暂时不可用')
+    faultResults.value = await response.json() as FaultResult[]
+    if (faultResults.value.length === 0) faultMessage.value = '暂未找到已审核发布的匹配条目。请核对关键词，或等待管理员导入并审核正式故障等级资料。'
+  } catch (error) {
+    faultResults.value = []
+    faultMessage.value = error instanceof Error ? error.message : '查询失败，请稍后重试'
+  } finally {
+    faultBusy.value = false
+  }
 }
 
 async function submitAuth() {
@@ -184,21 +202,41 @@ onMounted(async () => {
     </section>
 
     <section class="section materials-panel">
-      <div class="section-heading"><div><p class="eyebrow">LEARNING CATALOG</p><h2>{{ activeBoard.name }}</h2></div><span class="count">{{ materials.length }} 项</span></div>
-      <div class="section-tabs">
-        <button :class="{ active: activeSection === '全部' }" @click="activeSection = '全部'">全部</button>
-        <button v-for="section in activeBoard.sections" :key="section.label"
-          :class="{ active: activeSection === section.label }" @click="activeSection = section.label">{{ section.label }}</button>
-      </div>
-      <p class="section-description">{{ activeBoard.description }}</p>
-      <p v-if="materialBusy" class="material-empty">正在读取资料…</p>
-      <p v-else-if="materialMessage" class="material-empty">{{ materialMessage }}</p>
-      <div v-else class="material-list">
-        <article v-for="item in materials" :key="item.id" class="material-card">
-          <span class="pdf-mark">资料</span>
-          <div class="material-copy"><strong>{{ item.title }}</strong><small>{{ item.category }} · 第 {{ item.latest_version ?? 1 }} 版</small></div>
-        </article>
-      </div>
+      <template v-if="activeBoardCode === 'fault_levels'">
+        <div class="section-heading"><div><p class="eyebrow">FAULT LEVEL LOOKUP</p><h2>故障等级查找</h2></div></div>
+        <form class="fault-search" @submit.prevent="searchFaults">
+          <input v-model="faultQuery" maxlength="120" placeholder="输入故障名称、现象或关键词" aria-label="故障关键词" />
+          <button class="auth-submit" type="submit" :disabled="faultBusy">{{ faultBusy ? '查询中…' : '查找' }}</button>
+        </form>
+        <p class="section-description">只显示管理员审核发布且有正式来源依据的故障等级条目。</p>
+        <p v-if="faultMessage" class="material-empty">{{ faultMessage }}</p>
+        <div v-else class="fault-results">
+          <article v-for="item in faultResults" :key="item.id" class="fault-card">
+            <div class="fault-card-heading"><strong>{{ item.title }}</strong><span>{{ item.fault_level }}</span></div>
+            <p>{{ item.symptoms }}</p>
+            <small v-if="item.vehicle_scope || item.system_scope">适用范围：{{ item.vehicle_scope || '未限定车型' }} · {{ item.system_scope || '未限定系统' }}</small>
+            <small>判断依据：{{ item.criteria }}</small>
+            <small v-if="item.source_page">来源页码：{{ item.source_page }}</small>
+          </article>
+        </div>
+      </template>
+      <template v-else>
+        <div class="section-heading"><div><p class="eyebrow">LEARNING CATALOG</p><h2>{{ activeBoard.name }}</h2></div><span class="count">{{ materials.length }} 项</span></div>
+        <div class="section-tabs">
+          <button :class="{ active: activeSection === '全部' }" @click="activeSection = '全部'">全部</button>
+          <button v-for="section in activeBoard.sections" :key="section.label"
+            :class="{ active: activeSection === section.label }" @click="activeSection = section.label">{{ section.label }}</button>
+        </div>
+        <p class="section-description">{{ activeBoard.description }}</p>
+        <p v-if="materialBusy" class="material-empty">正在读取资料…</p>
+        <p v-else-if="materialMessage" class="material-empty">{{ materialMessage }}</p>
+        <div v-else class="material-list">
+          <article v-for="item in materials" :key="item.id" class="material-card">
+            <span class="pdf-mark">资料</span>
+            <div class="material-copy"><strong>{{ item.title }}</strong><small>{{ item.category }} · 第 {{ item.latest_version ?? 1 }} 版</small></div>
+          </article>
+        </div>
+      </template>
     </section>
 
     <section class="section preview-panel">
