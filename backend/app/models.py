@@ -7,6 +7,16 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base
 
 
+class Board(Base):
+    __tablename__ = "learning_boards"
+
+    code: Mapped[str] = mapped_column(String(40), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
+
+
 class VehicleModule(Base):
     __tablename__ = "vehicle_modules"
 
@@ -34,7 +44,8 @@ class Material(Base):
     __tablename__ = "materials"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    module_code: Mapped[str] = mapped_column(ForeignKey("vehicle_modules.code", ondelete="RESTRICT"), nullable=False, index=True)
+    board_code: Mapped[str] = mapped_column(ForeignKey("learning_boards.code", ondelete="RESTRICT"), nullable=False, index=True)
+    module_code: Mapped[str | None] = mapped_column(ForeignKey("vehicle_modules.code", ondelete="RESTRICT"), nullable=True, index=True)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     category: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft", index=True)
