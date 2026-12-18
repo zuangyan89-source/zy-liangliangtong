@@ -10,14 +10,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
-from app.models import Material, User, VehicleModule
+from app.models import Board, Material, User, VehicleModule
 from app.schemas import LoginRequest, RegisterRequest, TokenResponse, UserResponse
 from app.security import create_access_token, decode_access_token, hash_password, verify_password
 
 app = FastAPI(
     title="ZY 车辆亮亮通 API",
-    version="0.5.1",
-    description="动客车专业知识学习平台 API",
+    version="0.6.0",
+    description="由地勤组、乘务组、安全管理、故障等级四个板块组成的专业学习平台",
 )
 cors_origins = [
     origin.strip()
@@ -42,6 +42,17 @@ def health_check() -> dict[str, str]:
     return {"status": "ok", "service": "zy-liangliangtong-api"}
 
 
+@app.get("/api/v1/boards", tags=["catalog"])
+def list_learning_boards(db: Session = Depends(get_db)) -> list[dict[str, str | int]]:
+    boards = db.scalars(
+        select(Board).where(Board.status == "active").order_by(Board.sort_order)
+    ).all()
+    return [
+        {"code": item.code, "name": item.name, "description": item.description, "sort_order": item.sort_order}
+        for item in boards
+    ]
+
+
 @app.get("/api/v1/modules", tags=["modules"])
 def list_vehicle_modules(db: Session = Depends(get_db)) -> list[dict[str, str]]:
     modules = db.scalars(
@@ -58,6 +69,7 @@ def list_vehicle_modules(db: Session = Depends(get_db)) -> list[dict[str, str]]:
 @app.get("/api/v1/materials", tags=["materials"])
 def list_published_materials(
     db: Session = Depends(get_db),
+    board_code: Annotated[str | None, Query(max_length=40)] = None,
     module_code: Annotated[str | None, Query(max_length=40)] = None,
     category: Annotated[str | None, Query(max_length=60)] = None,
 ) -> list[dict]:
@@ -66,6 +78,8 @@ def list_published_materials(
         .options(selectinload(Material.versions))
         .where(Material.status == "published")
     )
+    if board_code:
+        statement = statement.where(Material.board_code == board_code)
     if module_code:
         statement = statement.where(Material.module_code == module_code)
     if category:
@@ -74,6 +88,7 @@ def list_published_materials(
     return [
         {
             "id": item.id,
+            "board_code": item.board_code,
             "module_code": item.module_code,
             "title": item.title,
             "category": item.category,
@@ -86,11 +101,12 @@ def list_published_materials(
 
 @app.post("/api/v1/auth/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED, tags=["auth"])
 def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> User:
-    existing = db.scalar(select(User).where(User.email == payload.email))
+    email = payload.email.strip().lower()
+    existing = db.scalar(select(User).where(User.email == email))
     if existing:
         raise HTTPException(status_code=409, detail="该邮箱已注册")
     user = User(
-        email=payload.email,
+        email=email,
         password_hash=hash_password(payload.password),
         display_name=payload.display_name,
         role="learner",
@@ -150,10 +166,13 @@ def get_current_admin(current_user: Annotated[User, Depends(get_current_user)]) 
 def list_all_materials(
     _: Annotated[User, Depends(get_current_admin)],
     db: Session = Depends(get_db),
+    board_code: Annotated[str | None, Query(max_length=40)] = None,
     module_code: Annotated[str | None, Query(max_length=40)] = None,
     material_status: Annotated[str | None, Query(alias="status", max_length=20)] = None,
 ) -> list[dict]:
     statement = select(Material).options(selectinload(Material.versions))
+    if board_code:
+        statement = statement.where(Material.board_code == board_code)
     if module_code:
         statement = statement.where(Material.module_code == module_code)
     if material_status:
@@ -162,6 +181,7 @@ def list_all_materials(
     return [
         {
             "id": item.id,
+            "board_code": item.board_code,
             "module_code": item.module_code,
             "title": item.title,
             "category": item.category,
