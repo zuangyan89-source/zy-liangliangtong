@@ -8,7 +8,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.main import app
-from app.models import Board, Material, MaterialVersion, User, VehicleModule
+from app.models import Board, FaultLevelEntry, Material, MaterialVersion, User, VehicleModule
 from app.security import create_access_token
 
 test_engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -135,3 +135,36 @@ def test_material_catalog_is_scoped_to_board_and_only_published(monkeypatch) -> 
         headers={"Authorization": f"Bearer {create_access_token(learner_id)}"},
     )
     assert learner_response.status_code == 403
+
+
+
+def test_fault_level_search_returns_only_published_source_tracked_entries() -> None:
+    with TestingSessionLocal() as session:
+        published = FaultLevelEntry(
+            title="测试故障等级条目",
+            symptoms="测试车辆出现某种故障现象",
+            keywords="测试关键词",
+            vehicle_scope="LCR200J3",
+            system_scope="测试系统",
+            fault_level="待正式资料核定",
+            criteria="此处仅为自动化测试数据",
+            source_page="测试页",
+            status="published",
+        )
+        draft = FaultLevelEntry(
+            title="不应公开的草稿",
+            symptoms="草稿故障",
+            keywords="草稿",
+            fault_level="未审核",
+            criteria="草稿依据",
+            status="draft",
+        )
+        session.add_all([published, draft])
+        session.commit()
+
+    response = client.get("/api/v1/fault-levels?q=测试关键词")
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["title"] == "测试故障等级条目"
+    assert response.json()[0]["source_page"] == "测试页"
+    assert client.get("/api/v1/fault-levels?q=草稿").json() == []
