@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
-from app.models import Board, FaultLevelEntry, Material, User, VehicleModule
+from app.models import Board, FaultLevelEntry, Material, MaterialVersion, User, VehicleModule
 from app.schemas import LoginRequest, RegisterRequest, TokenResponse, UserResponse
 from app.security import create_access_token, decode_access_token, hash_password, verify_password
 
@@ -119,6 +119,7 @@ def search_materials(
         statement = statement.where(or_(
             Material.title.ilike(pattern),
             Material.category.ilike(pattern),
+            Material.versions.any(MaterialVersion.extracted_text.ilike(pattern)),
         ))
     materials = db.scalars(statement.order_by(Material.updated_at.desc()).limit(50)).all()
     board_names = {
