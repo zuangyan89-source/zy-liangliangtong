@@ -74,3 +74,21 @@ class MaterialVersion(Base):
     uploaded_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     material: Mapped[Material] = relationship(back_populates="versions")
+
+
+class FaultLevelEntry(Base):
+    __tablename__ = "fault_level_entries"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    board_code: Mapped[str] = mapped_column(ForeignKey("learning_boards.code", ondelete="RESTRICT"), nullable=False, default="fault_levels", index=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
+    symptoms: Mapped[str] = mapped_column(Text, nullable=False)
+    keywords: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    vehicle_scope: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    system_scope: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    fault_level: Mapped[str] = mapped_column(String(80), nullable=False)
+    criteria: Mapped[str] = mapped_column(Text, nullable=False)
+    source_version_id: Mapped[str | None] = mapped_column(ForeignKey("material_versions.id", ondelete="RESTRICT"), nullable=True)
+    source_page: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
