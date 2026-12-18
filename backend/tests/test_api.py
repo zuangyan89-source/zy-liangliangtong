@@ -310,7 +310,8 @@ def test_admin_can_create_only_unpublished_material_drafts(monkeypatch) -> None:
     assert all(item["id"] != created["id"] for item in client.get("/api/v1/search?q=新建检修").json())
 
 
-def test_admin_draft_creation_rejects_unknown_board_or_module() -> None:
+def test_admin_draft_creation_rejects_unknown_board_or_module(monkeypatch) -> None:
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-only-secret-key-with-sufficient-length")
     with TestingSessionLocal() as session:
         admin = User(
             email=f"invalid-draft-{uuid4().hex[:8]}@example.com",
