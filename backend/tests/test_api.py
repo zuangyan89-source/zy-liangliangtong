@@ -168,3 +168,54 @@ def test_fault_level_search_returns_only_published_source_tracked_entries() -> N
     assert response.json()[0]["title"] == "测试故障等级条目"
     assert response.json()[0]["source_page"] == "测试页"
     assert client.get("/api/v1/fault-levels?q=草稿").json() == []
+
+
+
+def test_fuzzy_material_search_matches_titles_and_categories_only_when_published() -> None:
+    with TestingSessionLocal() as session:
+        admin = User(
+            email=f"search-{uuid4().hex[:8]}@example.com",
+            password_hash="not-used",
+            display_name="资料管理员",
+            role="admin",
+        )
+        session.add(admin)
+        session.flush()
+        limit_doc = Material(
+            board_code="ground_staff",
+            module_code="LCR200J3",
+            title="LCR200J3 运用限度表",
+            category="检修限度",
+            status="published",
+            created_by=admin.id,
+        )
+        rule_doc = Material(
+            board_code="safety_management",
+            title="安全生产红线管理办法",
+            category="管理办法",
+            status="published",
+            created_by=admin.id,
+        )
+        hidden_doc = Material(
+            board_code="safety_management",
+            title="内部待审核限度草稿",
+            category="限度",
+            status="draft",
+            created_by=admin.id,
+        )
+        session.add_all([limit_doc, rule_doc, hidden_doc])
+        session.commit()
+
+    limits = client.get("/api/v1/search?q=限度")
+    assert limits.status_code == 200
+    assert any(item["title"] == "LCR200J3 运用限度表" for item in limits.json())
+    assert all(item["title"] != "内部待审核限度草稿" for item in limits.json())
+
+    rules = client.get("/api/v1/search?q=红线管理办法")
+    assert rules.status_code == 200
+    assert len(rules.json()) == 1
+    assert rules.json()[0]["board_name"] == "安全管理"
+
+    scoped = client.get("/api/v1/search?q=限度&board_code=ground_staff")
+    assert scoped.status_code == 200
+    assert all(item["board_code"] == "ground_staff" for item in scoped.json())
