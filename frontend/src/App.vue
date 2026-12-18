@@ -1,15 +1,48 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 
 type UserProfile = { id: string; email: string; display_name: string; role: string }
-type MaterialItem = { id: string; module_code: string; title: string; category: string; latest_version: number | null; updated_at: string | null }
+type MaterialItem = { id: string; board_code: string; module_code: string | null; title: string; category: string; latest_version: number | null; updated_at: string | null }
+type Board = { code: string; name: string; description: string; icon: string; sections: { label: string; category?: string; moduleCode?: string }[] }
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
-const activeModule = ref('LCR200J3')
-const modules = [
-  { code: 'LCR200J3', name: 'LCR200J3 型动力集中动车组', description: '动力集中动车组专业知识学习模块' },
-  { code: '25G', name: '25G 型普速客车', description: '普速客车专业知识学习模块' },
+const boards: Board[] = [
+  {
+    code: 'ground_staff', name: '地勤组', icon: '地',
+    description: '动车组、普速客车学习资料与专业题库',
+    sections: [
+      { label: 'LCR200J3 动车组', moduleCode: 'LCR200J3' },
+      { label: '25G 型普速客车', moduleCode: '25G' },
+      { label: '地勤专业题库', category: '地勤专业题库' },
+    ],
+  },
+  {
+    code: 'train_crew', name: '乘务组', icon: '乘',
+    description: '动集、普客作业指导书与乘务专业题库',
+    sections: [
+      { label: '动集作业指导书', category: '动集作业指导书' },
+      { label: '普客作业指导书', category: '普客作业指导书' },
+      { label: '乘务专业题库', category: '乘务专业题库' },
+    ],
+  },
+  {
+    code: 'safety_management', name: '安全管理', icon: '安',
+    description: '安全资料、红线管理办法及相关规定',
+    sections: [
+      { label: '安全资料', category: '安全资料' },
+      { label: '红线管理办法', category: '红线管理办法' },
+    ],
+  },
+  {
+    code: 'fault_levels', name: '故障等级', icon: '故',
+    description: '按故障现象、关键词快速查找对应故障等级',
+    sections: [{ label: '故障等级查找', category: '故障等级' }],
+  },
 ]
+const activeBoardCode = ref('ground_staff')
+const activeSection = ref('全部')
+const activeBoard = computed(() => boards.find(item => item.code === activeBoardCode.value) ?? boards[0])
+const activeFilter = computed(() => activeBoard.value.sections.find(item => item.label === activeSection.value))
 const authMode = ref<'login' | 'register'>('login')
 const email = ref('')
 const password = ref('')
@@ -22,9 +55,7 @@ const materialBusy = ref(false)
 const materialMessage = ref('')
 
 async function loadProfile(token: string) {
-  const response = await fetch(`${apiBase}/api/v1/auth/me`, {
-    headers: { Authorization: `Bearer ${token}` },
-  })
+  const response = await fetch(`${apiBase}/api/v1/auth/me`, { headers: { Authorization: `Bearer ${token}` } })
   if (!response.ok) throw new Error('登录状态已失效，请重新登录')
   currentUser.value = await response.json() as UserProfile
 }
@@ -33,11 +64,13 @@ async function fetchMaterials() {
   materialBusy.value = true
   materialMessage.value = ''
   try {
-    const query = new URLSearchParams({ module_code: activeModule.value })
+    const query = new URLSearchParams({ board_code: activeBoardCode.value })
+    if (activeFilter.value?.moduleCode) query.set('module_code', activeFilter.value.moduleCode)
+    if (activeFilter.value?.category) query.set('category', activeFilter.value.category)
     const response = await fetch(`${apiBase}/api/v1/materials?${query.toString()}`)
     if (!response.ok) throw new Error('资料列表暂时无法读取')
     materials.value = await response.json() as MaterialItem[]
-    if (materials.value.length === 0) materialMessage.value = '该车型暂时没有已发布的学习资料。'
+    if (materials.value.length === 0) materialMessage.value = '这个分类暂时还没有已发布的资料，管理员上传并审核后会显示在这里。'
   } catch (error) {
     materials.value = []
     materialMessage.value = error instanceof Error ? error.message : '无法连接资料服务'
@@ -46,14 +79,18 @@ async function fetchMaterials() {
   }
 }
 
+function selectBoard(code: string) {
+  activeBoardCode.value = code
+  activeSection.value = '全部'
+}
+
 async function submitAuth() {
   authBusy.value = true
   authMessage.value = ''
   try {
     if (authMode.value === 'register') {
       const registration = await fetch(`${apiBase}/api/v1/auth/register`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: email.value, password: password.value, display_name: displayName.value }),
       })
       const result = await registration.json()
@@ -63,10 +100,8 @@ async function submitAuth() {
       password.value = ''
       return
     }
-
     const response = await fetch(`${apiBase}/api/v1/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: email.value, password: password.value }),
     })
     const result = await response.json()
@@ -88,17 +123,12 @@ function logout() {
   authMessage.value = '已退出登录。'
 }
 
-watch(activeModule, () => { void fetchMaterials() })
-
+watch([activeBoardCode, activeSection], () => { void fetchMaterials() })
 onMounted(async () => {
   void fetchMaterials()
   const token = sessionStorage.getItem('zy_access_token')
   if (!token) return
-  try {
-    await loadProfile(token)
-  } catch {
-    logout()
-  }
+  try { await loadProfile(token) } catch { logout() }
 })
 </script>
 
@@ -106,118 +136,80 @@ onMounted(async () => {
   <main class="page-shell">
     <header class="topbar">
       <div class="brand-mark">ZY</div>
-      <div>
-        <p class="eyebrow">专业知识学习平台</p>
-        <h1>车辆亮亮通</h1>
-      </div>
+      <div><p class="eyebrow">专业知识学习平台</p><h1>车辆亮亮通</h1></div>
       <span class="status">开发预览</span>
     </header>
 
     <section class="hero">
       <p class="eyebrow light">WELCOME TO ZY LEARNING</p>
-      <h2>让专业学习<br />更清晰、更高效</h2>
-      <p>围绕车型资料、章节学习、题库练习与模拟考试，逐步建设一站式学习平台。</p>
+      <h2>四大业务板块<br />让学习与查询更高效</h2>
+      <p>地勤、乘务、安全管理、故障等级，分类清晰，资料各归其位。</p>
     </section>
 
     <section class="auth-panel">
       <template v-if="currentUser">
-        <div>
-          <p class="eyebrow">SIGNED IN</p>
-          <h2>欢迎，{{ currentUser.display_name }}</h2>
-          <p class="auth-subtitle">{{ currentUser.email }} · {{ currentUser.role === 'admin' ? '管理员' : '学员' }}</p>
-        </div>
+        <div><p class="eyebrow">SIGNED IN</p><h2>欢迎，{{ currentUser.display_name }}</h2>
+          <p class="auth-subtitle">{{ currentUser.email }} · {{ currentUser.role === 'admin' ? '管理员' : '学员' }}</p></div>
         <button class="auth-submit secondary" @click="logout">退出登录</button>
       </template>
       <template v-else>
         <div class="auth-heading">
-          <div>
-            <p class="eyebrow">ACCOUNT</p>
-            <h2>{{ authMode === 'login' ? '账号登录' : '创建学习账号' }}</h2>
-          </div>
+          <div><p class="eyebrow">ACCOUNT</p><h2>{{ authMode === 'login' ? '账号登录' : '创建学习账号' }}</h2></div>
           <div class="auth-switch">
             <button :class="{ active: authMode === 'login' }" @click="authMode = 'login'; authMessage = ''">登录</button>
             <button :class="{ active: authMode === 'register' }" @click="authMode = 'register'; authMessage = ''">注册</button>
           </div>
         </div>
         <form class="auth-form" @submit.prevent="submitAuth">
-          <label v-if="authMode === 'register'">学习昵称
-            <input v-model="displayName" required maxlength="80" placeholder="请输入昵称" />
-          </label>
-          <label>邮箱
-            <input v-model="email" type="email" required maxlength="254" autocomplete="email" placeholder="请输入邮箱地址" />
-          </label>
-          <label>密码
-            <input v-model="password" type="password" required minlength="10" maxlength="128" :autocomplete="authMode === 'login' ? 'current-password' : 'new-password'" placeholder="至少 10 位" />
-          </label>
-          <button class="auth-submit" type="submit" :disabled="authBusy">
-            {{ authBusy ? '请稍候…' : authMode === 'login' ? '登录平台' : '注册学员账号' }}
-          </button>
+          <label v-if="authMode === 'register'">学习昵称<input v-model="displayName" required maxlength="80" placeholder="请输入昵称" /></label>
+          <label>邮箱<input v-model="email" type="email" required maxlength="254" autocomplete="email" placeholder="请输入邮箱地址" /></label>
+          <label>密码<input v-model="password" type="password" required minlength="10" maxlength="128" :autocomplete="authMode === 'login' ? 'current-password' : 'new-password'" placeholder="至少 10 位" /></label>
+          <button class="auth-submit" type="submit" :disabled="authBusy">{{ authBusy ? '请稍候…' : authMode === 'login' ? '登录平台' : '注册学员账号' }}</button>
         </form>
         <p v-if="authMessage" class="auth-message" role="status">{{ authMessage }}</p>
-        <p class="auth-note">目前需要后端服务已部署并配置登录密钥，注册账号默认为学员。</p>
+        <p class="auth-note">注册账号默认为学员；正式使用需先部署并配置后端服务。</p>
       </template>
     </section>
 
     <section class="section">
-      <div class="section-heading">
-        <div>
-          <p class="eyebrow">LEARNING MODULES</p>
-          <h2>选择车型模块</h2>
-        </div>
-        <span class="count">2 个模块</span>
-      </div>
-
-      <div class="module-list">
-        <button
-          v-for="item in modules"
-          :key="item.code"
-          class="module-card"
-          :class="{ selected: activeModule === item.code }"
-          @click="activeModule = item.code"
-        >
-          <span class="module-icon">{{ item.code === '25G' ? '25G' : 'L3' }}</span>
-          <span class="module-copy">
-            <strong>{{ item.name }}</strong>
-            <small>{{ item.description }}</small>
-          </span>
-          <span class="chevron">{{ activeModule === item.code ? '✓' : '›' }}</span>
+      <div class="section-heading"><div><p class="eyebrow">MAIN SECTIONS</p><h2>四大板块</h2></div><span class="count">4 个板块</span></div>
+      <div class="board-grid">
+        <button v-for="board in boards" :key="board.code" class="board-card"
+          :class="{ selected: activeBoardCode === board.code }" @click="selectBoard(board.code)">
+          <span class="board-icon">{{ board.icon }}</span>
+          <span class="board-copy"><strong>{{ board.name }}</strong><small>{{ board.description }}</small></span>
+          <span class="chevron">{{ activeBoardCode === board.code ? '✓' : '›' }}</span>
         </button>
       </div>
     </section>
 
     <section class="section materials-panel">
-      <div class="section-heading">
-        <div>
-          <p class="eyebrow">PUBLISHED MATERIALS</p>
-          <h2>学习资料</h2>
-        </div>
-        <span class="count">{{ materials.length }} 份资料</span>
+      <div class="section-heading"><div><p class="eyebrow">LEARNING CATALOG</p><h2>{{ activeBoard.name }}</h2></div><span class="count">{{ materials.length }} 项</span></div>
+      <div class="section-tabs">
+        <button :class="{ active: activeSection === '全部' }" @click="activeSection = '全部'">全部</button>
+        <button v-for="section in activeBoard.sections" :key="section.label"
+          :class="{ active: activeSection === section.label }" @click="activeSection = section.label">{{ section.label }}</button>
       </div>
+      <p class="section-description">{{ activeBoard.description }}</p>
       <p v-if="materialBusy" class="material-empty">正在读取资料…</p>
       <p v-else-if="materialMessage" class="material-empty">{{ materialMessage }}</p>
       <div v-else class="material-list">
         <article v-for="item in materials" :key="item.id" class="material-card">
-          <span class="pdf-mark">PDF</span>
-          <div class="material-copy">
-            <strong>{{ item.title }}</strong>
-            <small>{{ item.category }} · 第 {{ item.latest_version ?? 1 }} 版</small>
-          </div>
+          <span class="pdf-mark">资料</span>
+          <div class="material-copy"><strong>{{ item.title }}</strong><small>{{ item.category }} · 第 {{ item.latest_version ?? 1 }} 版</small></div>
         </article>
       </div>
     </section>
 
     <section class="section preview-panel">
-      <p class="eyebrow">CURRENT MODULE</p>
-      <h2>{{ modules.find(item => item.code === activeModule)?.name }}</h2>
-      <p>资料上传、章节内容、题库和考试功能仍在开发中。学员端只展示管理员审核发布的正式资料。</p>
+      <p class="eyebrow">PLATFORM FEATURES</p><h2>学习功能持续完善中</h2>
       <div class="feature-grid">
-        <div class="feature"><span>01</span><strong>资料学习</strong><small>正式资料与章节</small></div>
-        <div class="feature"><span>02</span><strong>题库练习</strong><small>按章节巩固知识</small></div>
-        <div class="feature"><span>03</span><strong>模拟考试</strong><small>计时答题与成绩</small></div>
-        <div class="feature"><span>04</span><strong>错题回顾</strong><small>整理薄弱知识点</small></div>
+        <div class="feature"><span>01</span><strong>资料学习</strong><small>按板块、车型与类别归档</small></div>
+        <div class="feature"><span>02</span><strong>题库练习</strong><small>地勤组、乘务组独立题库</small></div>
+        <div class="feature"><span>03</span><strong>模拟考试</strong><small>计时答题与成绩统计</small></div>
+        <div class="feature"><span>04</span><strong>故障查询</strong><small>故障等级快速检索</small></div>
       </div>
     </section>
-
     <footer>ZY 车辆亮亮通 · 正式资料为学习内容依据</footer>
   </main>
 </template>
