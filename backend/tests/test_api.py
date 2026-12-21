@@ -4,15 +4,14 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from pypdf import PdfWriter
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
-from app.main import app
+from app.main import app, get_private_storage
 from app.models import Board, FaultLevelEntry, Material, MaterialPage, MaterialVersion, User, VehicleModule
 from app.security import create_access_token, hash_password
-from app.storage import get_object_storage
 
 test_engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
 TestingSessionLocal = sessionmaker(bind=test_engine, autoflush=False, autocommit=False)
@@ -86,7 +85,7 @@ def test_admin_pdf_upload_persists_private_object_and_page_provenance(monkeypatc
         admin_id, material_id = admin.id, material.id
 
     storage = MemoryObjectStorage()
-    monkeypatch.setitem(app.dependency_overrides, get_object_storage, lambda: storage)
+    monkeypatch.setitem(app.dependency_overrides, get_private_storage, lambda: storage)
     response = client.post(
         f"/api/v1/admin/materials/{material_id}/versions",
         headers={"Authorization": f"Bearer {create_access_token(admin_id)}"},
