@@ -1,15 +1,18 @@
 from collections.abc import Generator
+from io import BytesIO
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
+from pypdf import PdfWriter
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.main import app
-from app.models import Board, FaultLevelEntry, Material, MaterialVersion, User, VehicleModule
+from app.models import Board, FaultLevelEntry, Material, MaterialPage, MaterialVersion, User, VehicleModule
 from app.security import create_access_token, hash_password
+from app.storage import get_object_storage
 
 test_engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
 TestingSessionLocal = sessionmaker(bind=test_engine, autoflush=False, autocommit=False)
@@ -36,6 +39,168 @@ with TestingSessionLocal() as session:
 
 app.dependency_overrides[get_db] = override_get_db
 client = TestClient(app)
+
+
+
+class MemoryObjectStorage:
+    def __init__(self) -> None:
+        self.objects: dict[str, tuple[bytes, str]] = {}
+
+    def put_object(self, key: str, body: bytes, content_type: str) -> None:
+        self.objects[key] = (body, content_type)
+
+    def delete_object(self, key: str) -> None:
+        self.objects.pop(key, None)
+
+
+def make_test_pdf(page_count: int = 2) -> bytes:
+    writer = PdfWriter()
+    for _ in range(page_count):
+        writer.add_blank_page(width=300, height=400)
+    output = BytesIO()
+    writer.write(output)
+    return output.getvalue()
+
+
+def test_admin_pdf_upload_persists_private_object_and_page_provenance(monkeypatch) -> None:
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-only-secret-key-with-sufficient-length")
+    with TestingSessionLocal() as session:
+        admin = User(
+            email=f"pdf-admin-{uuid4().hex[:8]}@example.com",
+            password_hash="not-used",
+            display_name="资料管理员",
+            role="admin",
+        )
+        session.add(admin)
+        session.flush()
+        material = Material(
+            board_code="ground_staff",
+            module_code="LCR200J3",
+            title="测试 PDF 资料",
+            category="作业指导书",
+            status="draft",
+            created_by=admin.id,
+        )
+        session.add(material)
+        session.commit()
+        admin_id, material_id = admin.id, material.id
+
+    storage = MemoryObjectStorage()
+    monkeypatch.setitem(app.dependency_overrides, get_object_storage, lambda: storage)
+    response = client.post(
+        f"/api/v1/admin/materials/{material_id}/versions",
+        headers={"Authorization": f"Bearer {create_access_token(admin_id)}"},
+        files={"file": ("../guide.pdf", make_test_pdf(3), "application/pdf")},
+    )
+    assert response.status_code == 201
+    result = response.json()
+    assert result["version_number"] == 1
+    assert result["original_filename"] == "guide.pdf"
+    assert result["page_count"] == 3
+    assert result["status"] == "draft"
+    assert "storage_key" not in result
+    assert len(storage.objects) == 1
+
+    with TestingSessionLocal() as session:
+        version = session.scalar(
+            select(MaterialVersion).where(MaterialVersion.material_id == material_id)
+        )
+        assert version is not None
+        assert version.sha256 == result["sha256"]
+        pages = session.scalars(
+            select(MaterialPage)
+            .where(MaterialPage.version_id == version.id)
+            .order_by(MaterialPage.page_number)
+        ).all()
+        assert [page.page_number for page in pages] == [1, 2, 3]
+        assert all(page.extracted_text == "" for page in pages)
+
+
+def test_pdf_upload_rejects_non_admin_and_invalid_file(monkeypatch) -> None:
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-only-secret-key-with-sufficient-length")
+    with TestingSessionLocal() as session:
+        learner = User(
+            email=f"pdf-learner-{uuid4().hex[:8]}@example.com",
+            password_hash="not-used",
+            display_name="普通职工",
+            role="learner",
+        )
+        admin = User(
+            email=f"pdf-check-admin-{uuid4().hex[:8]}@example.com",
+            password_hash="not-used",
+            display_name="管理员",
+            role="admin",
+        )
+        session.add_all([learner, admin])
+        session.flush()
+        material = Material(
+            board_code="ground_staff",
+            module_code="25G",
+            title="待上传资料",
+            category="专业知识资料",
+            status="draft",
+            created_by=admin.id,
+        )
+        session.add(material)
+        session.commit()
+        learner_id, admin_id, material_id = learner.id, admin.id, material.id
+
+    storage = MemoryObjectStorage()
+    monkeypatch.setitem(app.dependency_overrides, get_object_storage, lambda: storage)
+    url = f"/api/v1/admin/materials/{material_id}/versions"
+    denied = client.post(
+        url,
+        headers={"Authorization": f"Bearer {create_access_token(learner_id)}"},
+        files={"file": ("guide.pdf", make_test_pdf(), "application/pdf")},
+    )
+    assert denied.status_code == 403
+    bad_mime = client.post(
+        url,
+        headers={"Authorization": f"Bearer {create_access_token(admin_id)}"},
+        files={"file": ("guide.pdf", make_test_pdf(), "text/plain")},
+    )
+    assert bad_mime.status_code == 415
+    bad_content = client.post(
+        url,
+        headers={"Authorization": f"Bearer {create_access_token(admin_id)}"},
+        files={"file": ("fake.pdf", b"not a PDF", "application/pdf")},
+    )
+    assert bad_content.status_code == 422
+    assert storage.objects == {}
+
+
+def test_pdf_upload_requires_draft_material(monkeypatch) -> None:
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-only-secret-key-with-sufficient-length")
+    with TestingSessionLocal() as session:
+        admin = User(
+            email=f"published-admin-{uuid4().hex[:8]}@example.com",
+            password_hash="not-used",
+            display_name="管理员",
+            role="admin",
+        )
+        session.add(admin)
+        session.flush()
+        material = Material(
+            board_code="ground_staff",
+            module_code="LCR200J3",
+            title="已发布资料",
+            category="作业指导书",
+            status="published",
+            created_by=admin.id,
+        )
+        session.add(material)
+        session.commit()
+        admin_id, material_id = admin.id, material.id
+
+    storage = MemoryObjectStorage()
+    monkeypatch.setitem(app.dependency_overrides, get_object_storage, lambda: storage)
+    response = client.post(
+        f"/api/v1/admin/materials/{material_id}/versions",
+        headers={"Authorization": f"Bearer {create_access_token(admin_id)}"},
+        files={"file": ("guide.pdf", make_test_pdf(), "application/pdf")},
+    )
+    assert response.status_code == 409
+    assert storage.objects == {}
 
 
 def test_health_check() -> None:
