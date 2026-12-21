@@ -168,7 +168,10 @@ onMounted(async () => {
   void fetchMaterials()
   const token = sessionStorage.getItem('zy_access_token')
   if (!token) return
-  try { await loadProfile(token) } catch { logout() }
+  try {
+    await loadProfile(token)
+    if (currentUser.value?.role !== 'admin') logout()
+  } catch { logout() }
 })
 </script>
 
