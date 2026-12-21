@@ -17,7 +17,7 @@ from app.models import Board, FaultLevelEntry, Material, MaterialPage, MaterialV
 from app.schemas import LoginRequest, MaterialDraftCreate, TokenResponse, UserResponse
 from app.pdf_processing import MAX_PDF_BYTES, PdfProcessingError, extract_pdf_pages
 from app.security import create_access_token, decode_access_token, hash_password, verify_password
-from app.storage import ObjectStorage, StorageOperationError, get_object_storage
+from app.storage import ObjectStorage, StorageConfigurationError, StorageOperationError, get_object_storage
 
 app = FastAPI(
     title="ZY 车辆亮亮通 API",
@@ -228,6 +228,13 @@ def get_current_admin(current_user: Annotated[User, Depends(get_current_user)]) 
     return current_user
 
 
+def get_private_storage() -> ObjectStorage:
+    try:
+        return get_object_storage()
+    except StorageConfigurationError as exc:
+        raise HTTPException(status_code=503, detail="私有对象存储尚未配置") from exc
+
+
 @app.get("/api/v1/admin/materials", tags=["admin"])
 def list_all_materials(
     _: Annotated[User, Depends(get_current_admin)],
@@ -309,10 +316,10 @@ def create_material_draft(
 )
 def upload_material_version(
     material_id: str,
-    file: UploadFile = File(...),
-    current_admin: Annotated[User, Depends(get_current_admin)] = None,
+    current_admin: Annotated[User, Depends(get_current_admin)],
     db: Session = Depends(get_db),
-    storage: ObjectStorage = Depends(get_object_storage),
+    storage: ObjectStorage = Depends(get_private_storage),
+    file: UploadFile = File(...),
 ) -> dict:
     """Upload a PDF to private storage and persist extracted source pages as a draft."""
     material = db.scalar(
