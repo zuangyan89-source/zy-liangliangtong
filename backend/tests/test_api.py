@@ -215,8 +215,8 @@ def test_pdf_upload_requires_draft_material(monkeypatch) -> None:
         session.add(admin)
         session.flush()
         material = Material(
-            board_code="ground_staff",
-            module_code="LCR200J3",
+            board_code="train_crew",
+            module_code=None,
             title="已发布资料",
             category="作业指导书",
             status="published",
