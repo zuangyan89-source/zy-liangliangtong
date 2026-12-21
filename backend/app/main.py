@@ -355,7 +355,7 @@ def upload_material_version(
     version_number = latest_version + 1
     version_id = str(uuid4())
     storage_key = f"materials/{material.id}/{uuid4().hex}.pdf"
-    safe_filename = supplied_name.replace("\x00", "").strip(" .")
+    safe_filename = "".join(char for char in supplied_name if char.isprintable()).strip(" .")
     if not safe_filename:
         raise HTTPException(status_code=422, detail="文件名无效")
 
