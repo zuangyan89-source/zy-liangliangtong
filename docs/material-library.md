@@ -34,7 +34,27 @@ The intended administrator deletion flow is permanent deletion, not an in-app re
 
 The administrator can create a metadata-only draft with `POST /api/v1/admin/materials`. The request contains `board_code`, optional `module_code`, `title` and `category`; the endpoint verifies that the selected board and vehicle module are active and always creates the record with `status=draft`. The endpoint requires an administrator bearer token.
 
-This endpoint does not accept file bytes, create a material version, extract PDF text, or publish a record. Those steps remain unavailable until private object storage, upload validation, PDF processing, source-page indexing and review/publish operations are implemented and tested. Do not treat draft creation as completed document upload.
+The administrator can upload a PDF version to a draft directory with
+`POST /api/v1/admin/materials/{material_id}/versions` using multipart field
+`file`. The endpoint requires an administrator bearer token and a configured
+private S3-compatible bucket. It fails closed with HTTP 503 when storage
+credentials are absent. Configure `S3_BUCKET`, `S3_ACCESS_KEY_ID`,
+`S3_SECRET_ACCESS_KEY`, and optionally `S3_ENDPOINT_URL` and `S3_REGION`
+only in the hosting platform's secret/environment settings.
+
+The upload path validates the .pdf extension, application/pdf MIME type,
+PDF signature, file size (20 MiB maximum), encryption state and page count
+(500 maximum). It computes SHA-256, generates a non-guessable object key,
+stores the original file without a public ACL, and persists extracted text
+against 1-based source page numbers in `material_pages`. The material remains
+a draft. On a database commit failure the API attempts to remove the just
+uploaded object; cleanup failures are logged for operator follow-up.
+
+This is not yet a complete reader or publication workflow: there is no
+learner-facing inline PDF viewer, authenticated preview endpoint, download
+policy enforcement, OCR, content review screen or publish endpoint. Do not
+share storage keys or public bucket URLs. Scanned PDFs may contain empty
+extracted text and require a separately reviewed OCR path.
 
 
 ## PDF extraction foundation
