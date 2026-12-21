@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
 from app.models import Board, FaultLevelEntry, Material, MaterialVersion, User, VehicleModule
-from app.schemas import LoginRequest, MaterialDraftCreate, RegisterRequest, TokenResponse, UserResponse
+from app.schemas import LoginRequest, MaterialDraftCreate, TokenResponse, UserResponse
 from app.security import create_access_token, decode_access_token, hash_password, verify_password
 
 app = FastAPI(
@@ -179,35 +179,14 @@ def search_fault_levels(
     ]
 
 
-@app.post("/api/v1/auth/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED, tags=["auth"])
-def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> User:
-    email = payload.email.strip().lower()
-    existing = db.scalar(select(User).where(User.email == email))
-    if existing:
-        raise HTTPException(status_code=409, detail="该邮箱已注册")
-    user = User(
-        email=email,
-        password_hash=hash_password(payload.password),
-        display_name=payload.display_name,
-        role="learner",
-        is_active=True,
-    )
-    db.add(user)
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(status_code=409, detail="该邮箱已注册") from None
-    db.refresh(user)
-    return user
-
-
 @app.post("/api/v1/auth/login", response_model=TokenResponse, tags=["auth"])
 def login(payload: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
     email = payload.email.strip().lower()
     user = db.scalar(select(User).where(User.email == email))
     if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="邮箱或密码错误")
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="当前仅开放管理员登录")
     if not user.is_active:
         raise HTTPException(status_code=403, detail="账号已停用")
     try:
