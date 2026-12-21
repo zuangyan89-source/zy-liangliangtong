@@ -44,10 +44,8 @@ const activeBoardCode = ref('ground_staff')
 const activeSection = ref('全部')
 const activeBoard = computed(() => boards.find(item => item.code === activeBoardCode.value) ?? boards[0])
 const activeFilter = computed(() => activeBoard.value.sections.find(item => item.label === activeSection.value))
-const authMode = ref<'login' | 'register'>('login')
 const email = ref('')
 const password = ref('')
-const displayName = ref('')
 const authMessage = ref('')
 const authBusy = ref(false)
 const currentUser = ref<UserProfile | null>(null)
@@ -138,19 +136,7 @@ async function submitAuth() {
   authBusy.value = true
   authMessage.value = ''
   try {
-    if (authMode.value === 'register') {
-      const registration = await fetch(`${apiBase}/api/v1/auth/register`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.value, password: password.value, display_name: displayName.value }),
-      })
-      const result = await registration.json()
-      if (!registration.ok) throw new Error(result.detail ?? '注册失败')
-      authMode.value = 'login'
-      authMessage.value = '注册成功，请使用邮箱和密码登录。'
-      password.value = ''
-      return
-    }
-    const response = await fetch(`${apiBase}/api/v1/auth/login`, {
+    const response = await fetch(apiBase + '/api/v1/auth/login', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: email.value, password: password.value }),
     })
@@ -158,15 +144,19 @@ async function submitAuth() {
     if (!response.ok) throw new Error(result.detail ?? '登录失败')
     sessionStorage.setItem('zy_access_token', result.access_token as string)
     await loadProfile(result.access_token as string)
+    if (currentUser.value?.role !== 'admin') {
+      sessionStorage.removeItem('zy_access_token')
+      currentUser.value = null
+      throw new Error('当前仅开放管理员登录')
+    }
     password.value = ''
-    authMessage.value = '登录成功。'
+    authMessage.value = '管理员登录成功。'
   } catch (error) {
     authMessage.value = error instanceof Error ? error.message : '网络连接失败，请稍后重试'
   } finally {
     authBusy.value = false
   }
 }
-
 function logout() {
   sessionStorage.removeItem('zy_access_token')
   currentUser.value = null
@@ -198,26 +188,19 @@ onMounted(async () => {
 
     <section class="auth-panel">
       <template v-if="currentUser">
-        <div><p class="eyebrow">SIGNED IN</p><h2>欢迎，{{ currentUser.display_name }}</h2>
-          <p class="auth-subtitle">{{ currentUser.email }} · {{ currentUser.role === 'admin' ? '管理员' : '学员' }}</p></div>
-        <button class="auth-submit secondary" @click="logout">退出登录</button>
+        <div><p class="eyebrow">ADMINISTRATOR</p><h2>管理员已登录</h2>
+          <p class="auth-subtitle">{{ currentUser.display_name }} · {{ currentUser.email }}</p></div>
+        <button class="auth-submit secondary" @click="logout">退出管理登录</button>
       </template>
       <template v-else>
-        <div class="auth-heading">
-          <div><p class="eyebrow">ACCOUNT</p><h2>{{ authMode === 'login' ? '账号登录' : '创建学习账号' }}</h2></div>
-          <div class="auth-switch">
-            <button :class="{ active: authMode === 'login' }" @click="authMode = 'login'; authMessage = ''">登录</button>
-            <button :class="{ active: authMode === 'register' }" @click="authMode = 'register'; authMessage = ''">注册</button>
-          </div>
-        </div>
+        <div class="auth-heading"><div><p class="eyebrow">ADMIN ACCESS</p><h2>管理员入口</h2></div></div>
         <form class="auth-form" @submit.prevent="submitAuth">
-          <label v-if="authMode === 'register'">学习昵称<input v-model="displayName" required maxlength="80" placeholder="请输入昵称" /></label>
-          <label>邮箱<input v-model="email" type="email" required maxlength="254" autocomplete="email" placeholder="请输入邮箱地址" /></label>
-          <label>密码<input v-model="password" type="password" required minlength="10" maxlength="128" :autocomplete="authMode === 'login' ? 'current-password' : 'new-password'" placeholder="至少 10 位" /></label>
-          <button class="auth-submit" type="submit" :disabled="authBusy">{{ authBusy ? '请稍候…' : authMode === 'login' ? '登录平台' : '注册学员账号' }}</button>
+          <label>管理员邮箱<input v-model="email" type="email" required maxlength="254" autocomplete="username" placeholder="请输入管理员邮箱" /></label>
+          <label>管理员密码<input v-model="password" type="password" required maxlength="128" autocomplete="current-password" placeholder="请输入管理员密码" /></label>
+          <button class="auth-submit" type="submit" :disabled="authBusy">{{ authBusy ? '正在登录…' : '管理员登录' }}</button>
         </form>
         <p v-if="authMessage" class="auth-message" role="status">{{ authMessage }}</p>
-        <p class="auth-note">注册账号默认为学员；正式使用需先部署并配置后端服务。</p>
+        <p class="auth-note">职工无需注册或登录，可直接查阅已发布资料、查询故障等级和在线练题。管理员账号由系统部署人员单独创建。</p>
       </template>
     </section>
 
