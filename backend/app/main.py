@@ -1,18 +1,23 @@
+import hashlib
+import logging
 import os
 from typing import Annotated
+from uuid import uuid4
 
 import jwt
-from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
-from app.models import Board, FaultLevelEntry, Material, MaterialVersion, User, VehicleModule
+from app.models import Board, FaultLevelEntry, Material, MaterialPage, MaterialVersion, User, VehicleModule
 from app.schemas import LoginRequest, MaterialDraftCreate, TokenResponse, UserResponse
+from app.pdf_processing import MAX_PDF_BYTES, PdfProcessingError, extract_pdf_pages
 from app.security import create_access_token, decode_access_token, hash_password, verify_password
+from app.storage import ObjectStorage, StorageOperationError, get_object_storage
 
 app = FastAPI(
     title="ZY 车辆亮亮通 API",
@@ -35,6 +40,8 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 bearer_scheme = HTTPBearer(auto_error=False)
+
+logger = logging.getLogger(__name__)
 
 
 @app.get("/health", tags=["system"])
@@ -293,6 +300,112 @@ def create_material_draft(
         "status": material.status,
     }
 
+
+
+@app.post(
+    "/api/v1/admin/materials/{material_id}/versions",
+    status_code=status.HTTP_201_CREATED,
+    tags=["admin"],
+)
+def upload_material_version(
+    material_id: str,
+    file: UploadFile = File(...),
+    current_admin: Annotated[User, Depends(get_current_admin)] = None,
+    db: Session = Depends(get_db),
+    storage: ObjectStorage = Depends(get_object_storage),
+) -> dict:
+    """Upload a PDF to private storage and persist extracted source pages as a draft."""
+    material = db.scalar(
+        select(Material).where(Material.id == material_id).with_for_update()
+    )
+    if not material:
+        raise HTTPException(status_code=404, detail="资料目录不存在")
+    if material.status != "draft":
+        raise HTTPException(status_code=409, detail="目前只允许向待审核资料目录上传文件版本")
+
+    supplied_name = (file.filename or "").replace("\\", "/").split("/")[-1].strip()
+    if not supplied_name or len(supplied_name) > 255:
+        raise HTTPException(status_code=422, detail="文件名无效或过长")
+    if not supplied_name.lower().endswith(".pdf"):
+        raise HTTPException(status_code=422, detail="目前只支持 PDF 文件")
+    if (file.content_type or "").lower() != "application/pdf":
+        raise HTTPException(status_code=415, detail="文件 MIME 类型必须为 application/pdf")
+
+    file_bytes = file.file.read(MAX_PDF_BYTES + 1)
+    if len(file_bytes) > MAX_PDF_BYTES:
+        raise HTTPException(status_code=413, detail="PDF 文件超过 20 MiB 限制")
+    try:
+        pages = extract_pdf_pages(file_bytes)
+    except PdfProcessingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    checksum = hashlib.sha256(file_bytes).hexdigest()
+    latest_version = db.scalar(
+        select(func.max(MaterialVersion.version_number)).where(
+            MaterialVersion.material_id == material.id
+        )
+    ) or 0
+    version_number = latest_version + 1
+    version_id = str(uuid4())
+    storage_key = f"materials/{material.id}/{uuid4().hex}.pdf"
+    safe_filename = supplied_name.replace("\x00", "").strip(" .")
+    if not safe_filename:
+        raise HTTPException(status_code=422, detail="文件名无效")
+
+    try:
+        storage.put_object(storage_key, file_bytes, "application/pdf")
+    except StorageOperationError as exc:
+        raise HTTPException(status_code=503, detail="私有文件存储暂时不可用") from exc
+
+    version = MaterialVersion(
+        id=version_id,
+        material_id=material.id,
+        version_number=version_number,
+        original_filename=safe_filename,
+        mime_type="application/pdf",
+        byte_size=len(file_bytes),
+        sha256=checksum,
+        extracted_text="\n".join(page.text for page in pages),
+        storage_key=storage_key,
+        uploaded_by=current_admin.id,
+    )
+    db.add(version)
+    db.add_all([
+        MaterialPage(
+            version_id=version_id,
+            page_number=page.page_number,
+            extracted_text=page.text,
+        )
+        for page in pages
+    ])
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        try:
+            storage.delete_object(storage_key)
+        except StorageOperationError:
+            logger.exception("Failed to clean up uploaded object after version conflict")
+        raise HTTPException(status_code=409, detail="资料版本发生并发冲突，请重试") from exc
+    except Exception as exc:
+        db.rollback()
+        try:
+            storage.delete_object(storage_key)
+        except StorageOperationError:
+            logger.exception("Failed to clean up uploaded object after database failure")
+        raise HTTPException(status_code=500, detail="资料版本保存失败") from exc
+
+    return {
+        "material_id": material.id,
+        "version_id": version_id,
+        "version_number": version_number,
+        "original_filename": safe_filename,
+        "byte_size": len(file_bytes),
+        "sha256": checksum,
+        "page_count": len(pages),
+        "extracted_character_count": sum(len(page.text) for page in pages),
+        "status": "draft",
+    }
 
 @app.get("/api/v1/auth/me", response_model=UserResponse, tags=["auth"])
 def get_profile(current_user: Annotated[User, Depends(get_current_user)]) -> User:
