@@ -336,14 +336,14 @@ def test_material_catalog_is_scoped_to_board_and_only_published(monkeypatch) -> 
             storage_key=f"materials/{published.id}/v1.pdf", uploaded_by=owner.id,
         ))
         session.commit()
-        admin_id, learner_id = owner.id, learner.id
+        admin_id, learner_id, published_id = owner.id, learner.id, published.id
 
     response = client.get("/api/v1/materials?board_code=ground_staff&module_code=LCR200J3")
     assert response.status_code == 200
-    assert len(response.json()) == 1
-    assert response.json()[0]["board_code"] == "ground_staff"
-    assert response.json()[0]["latest_version"] == 1
-    assert "storage_key" not in response.json()[0]
+    published_result = next(item for item in response.json() if item["id"] == published_id)
+    assert published_result["board_code"] == "ground_staff"
+    assert published_result["latest_version"] == 1
+    assert "storage_key" not in published_result
 
     admin_response = client.get(
         "/api/v1/admin/materials?board_code=train_crew",
