@@ -61,6 +61,41 @@ def make_test_pdf(page_count: int = 2) -> bytes:
     return output.getvalue()
 
 
+
+def test_pdf_upload_fails_closed_without_private_storage_configuration(monkeypatch) -> None:
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-only-secret-key-with-sufficient-length")
+    for name in ("S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    with TestingSessionLocal() as session:
+        admin = User(
+            email=f"no-storage-admin-{uuid4().hex[:8]}@example.com",
+            password_hash="not-used",
+            display_name="管理员",
+            role="admin",
+        )
+        session.add(admin)
+        session.flush()
+        material = Material(
+            board_code="ground_staff",
+            module_code="LCR200J3",
+            title="未配置存储的资料",
+            category="作业指导书",
+            status="draft",
+            created_by=admin.id,
+        )
+        session.add(material)
+        session.commit()
+        admin_id, material_id = admin.id, material.id
+
+    response = client.post(
+        f"/api/v1/admin/materials/{material_id}/versions",
+        headers={"Authorization": f"Bearer {create_access_token(admin_id)}"},
+        files={"file": ("guide.pdf", make_test_pdf(), "application/pdf")},
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"] == "私有对象存储尚未配置"
+
+
 def test_admin_pdf_upload_persists_private_object_and_page_provenance(monkeypatch) -> None:
     monkeypatch.setenv("JWT_SECRET_KEY", "test-only-secret-key-with-sufficient-length")
     with TestingSessionLocal() as session:
