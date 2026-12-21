@@ -43,6 +43,8 @@ def extract_pdf_pages(
         reader = PdfReader(BytesIO(file_bytes), strict=True)
         if reader.is_encrypted:
             raise PdfProcessingError("暂不支持加密 PDF，请先解除文档密码")
+        if len(reader.pages) == 0:
+            raise PdfProcessingError("PDF 至少需要包含一页")
         if len(reader.pages) > max_pages:
             raise PdfProcessingError("PDF 页数超过允许的处理上限")
 
