@@ -9,7 +9,7 @@ from sqlalchemy.pool import StaticPool
 from app.database import Base, get_db
 from app.main import app
 from app.models import Board, FaultLevelEntry, Material, MaterialVersion, User, VehicleModule
-from app.security import create_access_token
+from app.security import create_access_token, hash_password
 
 test_engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
 TestingSessionLocal = sessionmaker(bind=test_engine, autoflush=False, autocommit=False)
@@ -58,31 +58,55 @@ def test_vehicle_modules_are_read_from_database() -> None:
     assert {item["code"] for item in response.json()} == {"LCR200J3", "25G"}
 
 
-def test_registration_login_and_profile(monkeypatch) -> None:
+def test_admin_login_and_profile(monkeypatch) -> None:
     monkeypatch.setenv("JWT_SECRET_KEY", "test-only-secret-key-with-sufficient-length")
-    email = f"learner-{uuid4().hex[:10]}@example.com"
-    registration = client.post("/api/v1/auth/register", json={
-        "email": email.upper(), "password": "SafePassphrase2026", "display_name": "学习用户"
-    })
-    assert registration.status_code == 201
-    user = registration.json()
-    assert user["email"] == email
-    assert user["role"] == "learner"
-    assert "password_hash" not in user
+    email = f"admin-{uuid4().hex[:10]}@example.com"
+    with TestingSessionLocal() as session:
+        admin = User(
+            email=email,
+            password_hash=hash_password("SafeAdminPassphrase2026"),
+            display_name="系统管理员",
+            role="admin",
+        )
+        session.add(admin)
+        session.commit()
+        admin_id = admin.id
 
-    login = client.post("/api/v1/auth/login", json={"email": email, "password": "SafePassphrase2026"})
+    login = client.post("/api/v1/auth/login", json={"email": email, "password": "SafeAdminPassphrase2026"})
     assert login.status_code == 200
-    profile = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {login.json()['access_token']}"})
+    profile = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {login.json()['access_token']}"},
+    )
     assert profile.status_code == 200
-    assert profile.json()["id"] == user["id"]
+    assert profile.json()["id"] == admin_id
+    assert profile.json()["role"] == "admin"
+    assert "password_hash" not in profile.json()
 
 
-def test_registration_rejects_short_password() -> None:
+def test_public_self_registration_is_disabled() -> None:
     response = client.post("/api/v1/auth/register", json={
-        "email": "short@example.com", "password": "123", "display_name": "测试"
+        "email": "staff@example.com", "password": "SafePassphrase2026", "display_name": "职工"
     })
-    assert response.status_code == 422
+    assert response.status_code == 404
 
+
+def test_non_admin_user_cannot_obtain_interactive_login(monkeypatch) -> None:
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-only-secret-key-with-sufficient-length")
+    email = f"legacy-{uuid4().hex[:8]}@example.com"
+    with TestingSessionLocal() as session:
+        session.add(User(
+            email=email,
+            password_hash=hash_password("LegacyPassphrase2026"),
+            display_name="历史普通账号",
+            role="learner",
+        ))
+        session.commit()
+
+    response = client.post("/api/v1/auth/login", json={
+        "email": email, "password": "LegacyPassphrase2026"
+    })
+    assert response.status_code == 403
 
 def test_profile_requires_login() -> None:
     assert client.get("/api/v1/auth/me").status_code == 401
