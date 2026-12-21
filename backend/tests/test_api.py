@@ -180,7 +180,7 @@ def test_pdf_upload_rejects_non_admin_and_invalid_file(monkeypatch) -> None:
         learner_id, admin_id, material_id = learner.id, admin.id, material.id
 
     storage = MemoryObjectStorage()
-    monkeypatch.setitem(app.dependency_overrides, get_object_storage, lambda: storage)
+    monkeypatch.setitem(app.dependency_overrides, get_private_storage, lambda: storage)
     url = f"/api/v1/admin/materials/{material_id}/versions"
     denied = client.post(
         url,
@@ -227,7 +227,7 @@ def test_pdf_upload_requires_draft_material(monkeypatch) -> None:
         admin_id, material_id = admin.id, material.id
 
     storage = MemoryObjectStorage()
-    monkeypatch.setitem(app.dependency_overrides, get_object_storage, lambda: storage)
+    monkeypatch.setitem(app.dependency_overrides, get_private_storage, lambda: storage)
     response = client.post(
         f"/api/v1/admin/materials/{material_id}/versions",
         headers={"Authorization": f"Bearer {create_access_token(admin_id)}"},
