@@ -75,6 +75,28 @@ class MaterialVersion(Base):
     uploaded_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     material: Mapped[Material] = relationship(back_populates="versions")
+    pages: Mapped[list["MaterialPage"]] = relationship(
+        back_populates="version",
+        cascade="all, delete-orphan",
+        order_by="MaterialPage.page_number",
+    )
+
+
+class MaterialPage(Base):
+    __tablename__ = "material_pages"
+    __table_args__ = (
+        UniqueConstraint("version_id", "page_number", name="uq_material_page_version_number"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    version_id: Mapped[str] = mapped_column(
+        ForeignKey("material_versions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    page_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    extracted_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    version: Mapped[MaterialVersion] = relationship(back_populates="pages")
 
 
 class FaultLevelEntry(Base):
